@@ -3,7 +3,7 @@
  * Set AUTO_START_ML=0 to disable. Production: only starts if AUTO_START_ML=1.
  */
 
-import { spawn } from 'child_process'
+import { spawn, spawnSync } from 'child_process'
 import path from 'path'
 
 const ML_PORT = Number(process.env.ML_SERVICE_PORT || 5050)
@@ -41,6 +41,33 @@ function shouldAutoStart(): boolean {
   return process.env.NODE_ENV !== 'production'
 }
 
+type PythonLaunchConfig = { bin: string; argsPrefix: string[] }
+
+function canRunPython(bin: string, args: string[]): boolean {
+  try {
+    const r = spawnSync(bin, args, { stdio: 'ignore' })
+    return !r.error && r.status === 0
+  } catch {
+    return false
+  }
+}
+
+function pickPythonLauncher(): PythonLaunchConfig | null {
+  const explicit = process.env.PYTHON_EXE?.trim()
+  if (explicit) return { bin: explicit, argsPrefix: [] }
+
+  if (process.platform === 'win32') {
+    if (canRunPython('py', ['-3', '--version'])) return { bin: 'py', argsPrefix: ['-3'] }
+    if (canRunPython('python', ['--version'])) return { bin: 'python', argsPrefix: [] }
+    if (canRunPython('python3', ['--version'])) return { bin: 'python3', argsPrefix: [] }
+    return null
+  }
+
+  if (canRunPython('python3', ['--version'])) return { bin: 'python3', argsPrefix: [] }
+  if (canRunPython('python', ['--version'])) return { bin: 'python', argsPrefix: [] }
+  return null
+}
+
 export async function maybeStartMlService(): Promise<void> {
   if (!shouldAutoStart()) return
 
@@ -52,8 +79,16 @@ export async function maybeStartMlService(): Promise<void> {
 
   const root = projectRootFromHere()
   const script = path.join(root, 'ml_service', 'app.py')
-  const pyBin = process.env.PYTHON_EXE?.trim() || (process.platform === 'win32' ? 'py' : 'python')
-  const pyArgs = process.platform === 'win32' && pyBin === 'py' ? ['-3', script] : [script]
+  const launcher = pickPythonLauncher()
+  if (!launcher) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      '[ml] Python not found on PATH. Install Python 3 or set PYTHON_EXE, or set AUTO_START_ML=0 to disable auto-start.',
+    )
+    return
+  }
+  const pyBin = launcher.bin
+  const pyArgs = [...launcher.argsPrefix, script]
 
   // eslint-disable-next-line no-console
   console.log(`[ml] starting Python ML service (${pyBin} ${pyArgs.join(' ')}) …`)
@@ -62,7 +97,7 @@ export async function maybeStartMlService(): Promise<void> {
     cwd: root,
     stdio: 'inherit',
     env: { ...process.env, PORT: String(ML_PORT) },
-    shell: process.platform === 'win32',
+    shell: false,
   })
 
   child.on('error', (err) => {

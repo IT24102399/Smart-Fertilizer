@@ -16,6 +16,7 @@ type AgriCatalogSeedProduct = {
   specs: AgriCatalogSpec[]
   highlights: string[]
   active?: boolean
+  
 }
 
 // Source of truth for initial catalog: matches `src/data/agriProducts.ts` (frontend).
