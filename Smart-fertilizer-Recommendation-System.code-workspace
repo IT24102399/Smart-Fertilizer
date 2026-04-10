@@ -1,0 +1,12 @@
+{
+  "folders": [
+    {
+      "name": "SMART-FERTILIZER",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "git.enabled": true,
+    "git.openRepositoryInParentFolders": "never"
+  }
+}
